@@ -3,13 +3,13 @@
 **Nova Sign** 是一款基于开源项目 [Feather](https://github.com/khcrysalis/Feather)（GNU GPL v3.0）深度优化的 iOS 本地自签与插件管理工具。
 
 本公开仓库专门用于：
-1. **官方 Release 发布**：托管未签名官方 `Feather.ipa` 与 App 内一键更新源；
+1. **官方 Release 发布**：托管未签名官方 `NovaSign.ipa` 与 App 内一键更新源；
 2. **安全审计源码公开**：公开全部涉及个人隐私与凭证安全的核心模块代码，方便任何人随时审查，验证绝不收集、上传证书、密码、UDID 或 API Key。
 
 ---
 
 ## 下载与更新
-- 前往 [Releases](https://github.com/Shadow1086/NovaSign/releases/latest) 下载最新版 `Feather.ipa`；
+- 前往 [Releases](https://github.com/Shadow1086/NovaSign/releases/latest) 下载最新版 `NovaSign.ipa`；
 - 安装后可在 App 内 **设置 → 应用内更新** 一键检查并覆盖升级（自动保留所有工作区、证书、软件源与插件库）。
 
 ---
