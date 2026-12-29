@@ -29,6 +29,12 @@
 
 ---
 
+## 联系与官方群组
+- **作者 Telegram**：[@shadowsNova](https://t.me/shadowsNova)
+- **官方交流群**：[点击加入 Nova Sign 官方群组](https://t.me/+cPD_4q9e5jI3YjRl)
+
+---
+
 ## 开源协议与完整源码获取（GNU GPL v3.0）
 - **Nova Sign** 遵循 **GNU General Public License v3.0**（详见 [LICENSE](./LICENSE)），完全无广告。
-- 为减少恶意倒卖与一键改名套壳并维持长期维护，完整工程主仓库暂不公开托管；**凡获取官方分发 IPA 的用户，如需对应版本的完整源码归档，请通过 App 内「设置 → 支持作者」中的 Telegram 联系方式向作者获取**。
+- 为减少恶意倒卖与一键改名套壳并维持长期维护，完整工程主仓库暂不公开托管；**凡获取官方分发 IPA 的用户，如需对应版本的完整源码归档，请通过 Telegram（[@shadowsNova](https://t.me/shadowsNova)）或官方交流群向作者获取**。
