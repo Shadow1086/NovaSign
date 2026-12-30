@@ -33,6 +33,7 @@ final class SelfUpdateManager: ObservableObject {
 
 	static let officialRepo = "Shadow1086/NovaSign"
 	private let _proxyKey = "Feather.selfUpdate.proxyPrefix"
+	private let _lastPromptedVersionKey = "Feather.selfUpdate.lastPromptedVersion"
 
 	let githubRepo: String = SelfUpdateManager.officialRepo
 	@Published var proxyPrefix: String {
@@ -40,6 +41,8 @@ final class SelfUpdateManager: ObservableObject {
 	}
 
 	@Published var latestRelease: GitHubReleaseInfo?
+	@Published var startupUpdatePrompt: GitHubReleaseInfo?
+	private var _didRunStartupCheck = false
 	@Published var stepCheck: StepStatus = .waiting
 	@Published var stepPrepare: StepStatus = .waiting
 	@Published var stepInstall: StepStatus = .waiting
@@ -63,6 +66,77 @@ final class SelfUpdateManager: ObservableObject {
 
 	private init() {
 		self.proxyPrefix = UserDefaults.standard.string(forKey: _proxyKey) ?? ""
+	}
+
+	/// Silent one-time check on app launch: prompts at most once per released version.
+	/// If the user dismisses without updating, that version is never prompted again until a newer version is released.
+	func checkForStartupUpdateIfNeeded() async {
+		guard !_didRunStartupCheck else { return }
+		_didRunStartupCheck = true
+
+		guard let apiURL = URL(string: "https://api.github.com/repos/\(githubRepo)/releases/latest") else {
+			return
+		}
+
+		var req = URLRequest(url: apiURL)
+		req.timeoutInterval = 10
+		req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+		req.setValue("NovaSign/\(currentAppVersion)", forHTTPHeaderField: "User-Agent")
+
+		guard let (data, response) = try? await URLSession.shared.data(for: req),
+			  let http = response as? HTTPURLResponse,
+			  (200...299).contains(http.statusCode),
+			  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+			return
+		}
+
+		let tagName = (json["tag_name"] as? String) ?? ""
+		let version = VersionComparator.normalize(tagName)
+		guard !version.isEmpty, VersionComparator.isNewer(version, than: currentAppVersion) else {
+			return
+		}
+
+		let lastPrompted = UserDefaults.standard.string(forKey: _lastPromptedVersionKey) ?? ""
+		if lastPrompted == version {
+			return
+		}
+
+		let assets = (json["assets"] as? [[String: Any]]) ?? []
+		let ipaAsset = assets.first { asset in
+			let name = ((asset["name"] as? String) ?? "").lowercased()
+			return name.hasSuffix(".ipa") || name.hasSuffix(".tipa")
+		}
+		guard let rawURLStr = ipaAsset?["browser_download_url"] as? String,
+			  let ipaURL = URL(string: rawURLStr) else {
+			return
+		}
+
+		let title = (json["name"] as? String) ?? tagName
+		let body = (json["body"] as? String) ?? ""
+		let htmlURL = (json["html_url"] as? String).flatMap(URL.init(string:))
+		let publishedAt = json["published_at"] as? String
+
+		let info = GitHubReleaseInfo(
+			tagName: tagName,
+			version: version,
+			title: title.isEmpty ? tagName : title,
+			releaseNotes: body,
+			ipaDownloadURL: ipaURL,
+			htmlURL: htmlURL,
+			publishedAt: publishedAt
+		)
+
+		// Mark this version as prompted immediately so declining or dismissing never prompts again for the same version
+		UserDefaults.standard.set(version, forKey: _lastPromptedVersionKey)
+		latestRelease = info
+		stepCheck = .done
+		progress = 0.35
+		statusHeadline = "发现新版本 v\(version)（当前 v\(currentAppVersion)）"
+		startupUpdatePrompt = info
+	}
+
+	func dismissStartupPrompt() {
+		startupUpdatePrompt = nil
 	}
 
 	func checkForUpdates() async {
