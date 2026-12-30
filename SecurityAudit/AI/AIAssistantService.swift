@@ -100,6 +100,80 @@ final class AIAssistantService: ObservableObject {
 		messages.removeAll()
 	}
 
+	/// Diagnoses a failed or stalled download using redacted metadata & recent redacted download logs only.
+	/// Never transmits certificates, passwords, API keys, or unredacted tokens/UDIDs.
+	func diagnoseDownload(
+		appName: String,
+		urlString: String,
+		errorMessage: String?,
+		progress: Double,
+		bytesDownloaded: Int64,
+		totalBytes: Int64,
+		isPaused: Bool
+	) async throws -> String {
+		guard isConfigured else {
+			throw NSError(
+				domain: "AIAssistant",
+				code: -10,
+				userInfo: [NSLocalizedDescriptionKey: "尚未配置 AI 接口，请先前往「设置 → AI 助手」填写 API URL、API Key 和模型名称。"]
+			)
+		}
+
+		let redactedURL = AppLogStore.sanitize(urlString)
+		let redactedError = AppLogStore.sanitize(errorMessage ?? "无明确系统报错（可能卡住或连接缓慢）")
+		let host = URL(string: urlString)?.host ?? "未知域名"
+		let ext = URL(string: urlString)?.pathExtension ?? ""
+
+		// Collect up to 15 most recent already-redacted Download/Browser log lines
+		let rawLogText = AppLogStore.shared.fullSanitizedText
+		let relatedLogs = rawLogText
+			.components(separatedBy: .newlines)
+			.filter { $0.contains("[Download]") || $0.contains("[Browser]") }
+			.suffix(15)
+			.joined(separator: "\n")
+		let safeLogs = AppLogStore.sanitize(relatedLogs.isEmpty ? "（暂无近期下载日志）" : relatedLogs)
+
+		let userPrompt = """
+		请帮我诊断下面这个 iOS 安装包下载任务为什么失败或卡住，给出：
+		1. 最可能的根因（结论先行，1~2 句）；
+		2. 具体的排查与解决建议（2~4 条，按优先级排列，面向普通 iPhone 用户）。
+
+		任务信息（已脱敏）：
+		- 应用/文件名：\(appName)
+		- 目标域名：\(host)
+		- 链接后缀：\(ext.isEmpty ? "无" : ext)
+		- 脱敏链接：\(redactedURL)
+		- 报错信息：\(redactedError)
+		- 当前状态：\(isPaused ? "已暂停" : "进行中/已结束")，进度 \(Int(progress * 100))%，已下载 \(bytesDownloaded) 字节 / 总计 \(totalBytes) 字节
+
+		近期脱敏下载日志：
+		\(safeLogs)
+		"""
+
+		let wireMessages: [[String: Any]] = [
+			[
+				"role": "system",
+				"content": "你是 Nova Sign（iOS 本地自签工具）的下载故障诊断助手。请基于脱敏后的下载信息与日志，用简洁、直接的简体中文分析下载出错原因（如源站链接失效 404/410、防盗链或需要解锁码/UDID 403、网盘页返回 HTML、TLS/代理/DNS 超时、服务器不支持断点续传、IPA 包损坏等），并给出可操作的解决步骤。"
+			],
+			[
+				"role": "user",
+				"content": userPrompt
+			]
+		]
+
+		let responseJSON = try await _callChatAPI(messages: wireMessages, includeTools: false)
+		guard
+			let choices = responseJSON["choices"] as? [[String: Any]],
+			let first = choices.first,
+			let messageObj = first["message"] as? [String: Any],
+			let content = (messageObj["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+			!content.isEmpty
+		else {
+			throw NSError(domain: "AIAssistant", code: -11, userInfo: [NSLocalizedDescriptionKey: "AI 未返回有效诊断内容"])
+		}
+		return content
+	}
+
 	func send(userText: String) async {
 		let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty else { return }
@@ -135,7 +209,7 @@ final class AIAssistantService: ObservableObject {
 			[
 				"role": "system",
 				"content": """
-				你是 Feather iOS 自签工具的内置智能助手。你可以调用本地工具帮用户：
+				你是 Nova Sign iOS 自签工具的内置智能助手。你可以调用本地工具帮用户：
 				1) 查看工作区项目、已签名应用、历史已追踪版本号与插件库归属；
 				2) 从已加载的软件源中查找工作区/历史应用的最新可用更新；
 				3) 按关键词检索软件源里的软件（自动跳过已屏蔽关键词）。
