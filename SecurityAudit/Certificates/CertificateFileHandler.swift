@@ -45,6 +45,13 @@ final class CertificateFileHandler: NSObject {
 			throw CertificateFileHandlerError.certNotValid
 		}
 		
+		let keyScoped = _key.startAccessingSecurityScopedResource()
+		let provScoped = _provision.startAccessingSecurityScopedResource()
+		defer {
+			if keyScoped { _key.stopAccessingSecurityScopedResource() }
+			if provScoped { _provision.stopAccessingSecurityScopedResource() }
+		}
+
 		let destinationURL = try await _directory()
 
 		try _fileManager.createDirectory(at: destinationURL, withIntermediateDirectories: true)

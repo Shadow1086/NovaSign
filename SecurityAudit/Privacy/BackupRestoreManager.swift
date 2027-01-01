@@ -174,19 +174,38 @@ enum BackupRestoreManager {
 				continue
 			}
 
-			let certDir = fm.certificates(item.uuid)
+			let safeUUID = URL(fileURLWithPath: item.uuid).lastPathComponent
+			guard !safeUUID.isEmpty, safeUUID == item.uuid, !safeUUID.contains("..") else {
+				skippedCerts += 1
+				continue
+			}
+
+			let certDir = fm.certificates(safeUUID)
+			let certDirPrefix = certDir.standardizedFileURL.path.hasSuffix("/")
+				? certDir.standardizedFileURL.path
+				: certDir.standardizedFileURL.path + "/"
 			try fm.createDirectory(at: certDir, withIntermediateDirectories: true)
 
 			if let p12Base64 = item.p12Base64,
 			   let p12Data = Data(base64Encoded: p12Base64) {
-				let p12Name = (item.p12Filename?.isEmpty == false ? item.p12Filename! : "certificate.p12")
-				try p12Data.write(to: certDir.appendingPathComponent(p12Name))
+				let rawName = (item.p12Filename?.isEmpty == false ? item.p12Filename! : "certificate.p12")
+				let safeName = URL(fileURLWithPath: rawName).lastPathComponent
+				let target = certDir.appendingPathComponent(safeName.isEmpty ? "certificate.p12" : safeName)
+				guard target.standardizedFileURL.path.hasPrefix(certDirPrefix) else {
+					throw NSError(domain: "BackupRestore", code: -10, userInfo: [NSLocalizedDescriptionKey: "备份文件中包含非法证书文件名"])
+				}
+				try p12Data.write(to: target)
 			}
 
 			if let provBase64 = item.provisionBase64,
 			   let provData = Data(base64Encoded: provBase64) {
-				let provName = (item.provisionFilename?.isEmpty == false ? item.provisionFilename! : "profile.mobileprovision")
-				try provData.write(to: certDir.appendingPathComponent(provName))
+				let rawName = (item.provisionFilename?.isEmpty == false ? item.provisionFilename! : "profile.mobileprovision")
+				let safeName = URL(fileURLWithPath: rawName).lastPathComponent
+				let target = certDir.appendingPathComponent(safeName.isEmpty ? "profile.mobileprovision" : safeName)
+				guard target.standardizedFileURL.path.hasPrefix(certDirPrefix) else {
+					throw NSError(domain: "BackupRestore", code: -11, userInfo: [NSLocalizedDescriptionKey: "备份文件中包含非法描述文件名"])
+				}
+				try provData.write(to: target)
 			}
 
 			let newCert = CertificatePair(context: storage.context)
@@ -219,7 +238,12 @@ enum BackupRestoreManager {
 			restoredSources += 1
 		}
 
-		storage.saveContext()
+		do {
+			try storage.saveContextSync()
+		} catch {
+			storage.context.rollback()
+			throw error
+		}
 
 		let filterManager = SourceFilterManager.shared
 		let beforeCount = filterManager.keywords.count

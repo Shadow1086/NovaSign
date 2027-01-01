@@ -285,20 +285,24 @@ final class SelfUpdateManager: ObservableObject {
 		statusHeadline = "正在读取本地新版安装包..."
 
 		let scoped = url.startAccessingSecurityScopedResource()
-		defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
 		let fm = FileManager.default
 		let stagingDir = fm.temporaryDirectory.appendingPathComponent("FeatherLocalSelfUpdate_\(UUID().uuidString)", isDirectory: true)
-		try? fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
 		let stagedIPA = stagingDir.appendingPathComponent(url.lastPathComponent)
-		try? fm.removeItem(at: stagedIPA)
 
 		do {
-			try fm.copyItem(at: url, to: stagedIPA)
+			try await Task.detached(priority: .userInitiated) {
+				defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+				try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+				try? fm.removeItem(at: stagedIPA)
+				try fm.copyItem(at: url, to: stagedIPA)
+			}.value
+
 			progress = 0.60
 			await _resignAndInstallLocalIPA(ipaURL: stagedIPA, certificate: certificate)
 			try? fm.removeItem(at: stagingDir)
 		} catch {
+			try? fm.removeItem(at: stagingDir)
 			isBusy = false
 			errorMessage = error.localizedDescription
 			stepPrepare = .failed(error.localizedDescription)
