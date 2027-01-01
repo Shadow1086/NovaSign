@@ -167,7 +167,11 @@ enum BackupRestoreManager {
 
 		var restoredCerts = 0
 		var skippedCerts = 0
+		var restoredSources = 0
+		var skippedSources = 0
+		var createdCertDirs: [URL] = []
 
+		do {
 		for item in payload.certificates {
 			if existingCertUUIDs.contains(item.uuid) {
 				skippedCerts += 1
@@ -181,13 +185,20 @@ enum BackupRestoreManager {
 			}
 
 			let certDir = fm.certificates(safeUUID)
+			let certDirExisted = fm.fileExists(atPath: certDir.path)
 			let certDirPrefix = certDir.standardizedFileURL.path.hasSuffix("/")
 				? certDir.standardizedFileURL.path
 				: certDir.standardizedFileURL.path + "/"
+			var restoredProvisionURL: URL?
 			try fm.createDirectory(at: certDir, withIntermediateDirectories: true)
+			if !certDirExisted {
+				createdCertDirs.append(certDir)
+			}
 
-			if let p12Base64 = item.p12Base64,
-			   let p12Data = Data(base64Encoded: p12Base64) {
+			if let p12Base64 = item.p12Base64 {
+				guard let p12Data = Data(base64Encoded: p12Base64) else {
+					throw NSError(domain: "BackupRestore", code: -12, userInfo: [NSLocalizedDescriptionKey: "备份中的 P12 数据无效"])
+				}
 				let rawName = (item.p12Filename?.isEmpty == false ? item.p12Filename! : "certificate.p12")
 				let safeName = URL(fileURLWithPath: rawName).lastPathComponent
 				let target = certDir.appendingPathComponent(safeName.isEmpty ? "certificate.p12" : safeName)
@@ -197,8 +208,10 @@ enum BackupRestoreManager {
 				try p12Data.write(to: target)
 			}
 
-			if let provBase64 = item.provisionBase64,
-			   let provData = Data(base64Encoded: provBase64) {
+			if let provBase64 = item.provisionBase64 {
+				guard let provData = Data(base64Encoded: provBase64) else {
+					throw NSError(domain: "BackupRestore", code: -13, userInfo: [NSLocalizedDescriptionKey: "备份中的描述文件数据无效"])
+				}
 				let rawName = (item.provisionFilename?.isEmpty == false ? item.provisionFilename! : "profile.mobileprovision")
 				let safeName = URL(fileURLWithPath: rawName).lastPathComponent
 				let target = certDir.appendingPathComponent(safeName.isEmpty ? "profile.mobileprovision" : safeName)
@@ -206,6 +219,10 @@ enum BackupRestoreManager {
 					throw NSError(domain: "BackupRestore", code: -11, userInfo: [NSLocalizedDescriptionKey: "备份文件中包含非法描述文件名"])
 				}
 				try provData.write(to: target)
+				restoredProvisionURL = target
+			}
+			if let restoredProvisionURL, CertificateReader(restoredProvisionURL).decoded == nil {
+				throw NSError(domain: "BackupRestore", code: -14, userInfo: [NSLocalizedDescriptionKey: "备份中的描述文件校验失败"])
 			}
 
 			let newCert = CertificatePair(context: storage.context)
@@ -218,9 +235,6 @@ enum BackupRestoreManager {
 			newCert.isDefault = item.isDefault
 			restoredCerts += 1
 		}
-
-		var restoredSources = 0
-		var skippedSources = 0
 
 		for item in payload.sources {
 			guard let url = URL(string: item.sourceURL) else { continue }
@@ -238,10 +252,12 @@ enum BackupRestoreManager {
 			restoredSources += 1
 		}
 
-		do {
-			try storage.saveContextSync()
+		try storage.saveContextSync()
 		} catch {
 			storage.context.rollback()
+			for directory in createdCertDirs {
+				try? fm.removeItem(at: directory)
+			}
 			throw error
 		}
 

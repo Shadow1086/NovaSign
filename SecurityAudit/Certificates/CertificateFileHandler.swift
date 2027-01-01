@@ -7,6 +7,7 @@
 
 import Foundation
 import OSLog
+import NimbleViews
 
 final class CertificateFileHandler: NSObject {
 	private let _fileManager = FileManager.default
@@ -33,6 +34,12 @@ final class CertificateFileHandler: NSObject {
 		self._certNickname = nickname
 		self._isDefault = isDefault
 		
+		let provisionScoped = provision.startAccessingSecurityScopedResource()
+		defer {
+			if provisionScoped {
+				provision.stopAccessingSecurityScopedResource()
+			}
+		}
 		_certPair = CertificateReader(provision).decoded
 		
 		super.init()
@@ -42,6 +49,8 @@ final class CertificateFileHandler: NSObject {
 		guard
 			(_certPair != nil)
 		else {
+			FileImporterRepresentableView.cleanupPickedStagingIfNeeded(for: _key)
+			FileImporterRepresentableView.cleanupPickedStagingIfNeeded(for: _provision)
 			throw CertificateFileHandlerError.certNotValid
 		}
 		
@@ -50,6 +59,11 @@ final class CertificateFileHandler: NSObject {
 		defer {
 			if keyScoped { _key.stopAccessingSecurityScopedResource() }
 			if provScoped { _provision.stopAccessingSecurityScopedResource() }
+		}
+
+		defer {
+			FileImporterRepresentableView.cleanupPickedStagingIfNeeded(for: _key)
+			FileImporterRepresentableView.cleanupPickedStagingIfNeeded(for: _provision)
 		}
 
 		let destinationURL = try await _directory()
