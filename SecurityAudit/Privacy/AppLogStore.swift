@@ -112,12 +112,12 @@ final class AppLogStore: ObservableObject {
 			.replacingOccurrences(of: "\n", with: " ")
 			.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !cleanMessage.isEmpty else { return }
-
-		let ts = Self.timestampFormatter.string(from: Date())
-		let formattedLine = "\(ts) \(level.rawValue) [\(category)] \(cleanMessage)"
+		let now = Date()
 
 		queue.async { [weak self] in
 			guard let self else { return }
+			let ts = Self.timestampFormatter.string(from: now)
+			let formattedLine = "\(ts) \(level.rawValue) [\(category)] \(cleanMessage)"
 			self.rawLines.append(formattedLine)
 			self._trimInMemoryToCap()
 			self._scheduleFlushLocked()
